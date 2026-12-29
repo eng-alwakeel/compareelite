@@ -264,6 +264,16 @@ Located in `skills/` directory:
 - Image 404s: Verify Amazon image URLs
 - Amazon link errors: Check ASIN validity
 
+### Amazon link checks
+
+A request for a product link that carries the affiliate tag can be counted as a
+click, whoever sends it, so automated checks must never make one.
+
+- No script, workflow or agent requests a tagged link. `validate-amazon-links.js`
+  strips the tag and refuses any URL that still has one.
+- Scheduled jobs do not check Amazon links at all. The check runs only for one new
+  article at publish time (`--slug <slug>`).
+
 ### Deployment Issues
 
 - Vercel logs: Check build/runtime logs

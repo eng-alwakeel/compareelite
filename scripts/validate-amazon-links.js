@@ -4,7 +4,8 @@
  *
  * For every product link in articles/*.json:
  *   - extract the ASIN from /dp/<ASIN>
- *   - probe the URL (HEAD then GET fallback) with a real browser User-Agent
+ *   - probe the plain product page, WITHOUT the affiliate tag, so a check is
+ *     never recorded by Amazon Associates as a click on our links
  *   - classify the result: OK | DEAD | BLOCKED | ERROR
  *
  * "DEAD" means Amazon explicitly returned 404/410 OR the rendered page
@@ -68,6 +69,22 @@ const CAPTCHA_MARKERS = [
 ];
 
 const ASIN_RE = /\/dp\/([A-Z0-9]{10})/;
+
+/**
+ * The URL a script may request for a product link: same host, /dp/<ASIN>, and
+ * nothing else. Requesting the tagged link itself counts as an affiliate click
+ * (see "Amazon link checks" in ARCHITECTURE.md), so every request made by this
+ * file goes through here. Returns null when the link holds no ASIN.
+ */
+function untaggedUrl(link) {
+  const match = typeof link === 'string' ? link.match(ASIN_RE) : null;
+  if (!match) return null;
+  try {
+    return `${new URL(link).origin}/dp/${match[1]}`;
+  } catch {
+    return null;
+  }
+}
 
 function loadProductLinks(slugFilter) {
   const out = [];
@@ -149,6 +166,10 @@ function fetchOnce(urlStr, method) {
       url = new URL(urlStr);
     } catch {
       return resolve({ kind: 'error', message: 'invalid URL' });
+    }
+    if (url.searchParams.has('tag')) {
+      // Last line of defence, redirects included: never open an affiliate link.
+      return resolve({ kind: 'error', message: 'refused: URL carries an affiliate tag' });
     }
     if (url.protocol !== 'https:' && url.protocol !== 'http:') {
       return resolve({ kind: 'error', message: `unsupported protocol ${url.protocol}` });
@@ -319,7 +340,8 @@ async function checkAll(items, onProgress, cache) {
       // Cache miss - probe the link
       cacheMisses += 1;
       let probed = { status: 0, error: 'no link', body: '', finalUrl: item.link };
-      if (item.link) probed = await probe(item.link);
+      const target = untaggedUrl(item.link);
+      if (target) probed = await probe(target);
 
       const verdict = classify(item.asin, probed);
 
@@ -477,6 +499,9 @@ if (require.main === module) {
 
 module.exports = {
   loadProductLinks,
+  untaggedUrl,
+  fetchOnce,
+  checkAll,
   classify,
   probe,
   probeOnce,
